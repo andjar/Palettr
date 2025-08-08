@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Palettr — Browser-based Palette Library</title>
+    <meta name="description" content="Self-contained palette register with image extraction, R export, and GitHub save." />
+    <style>
+      :root {
+        --bg: #0e0f12;
+        --panel: #151821;
+        --panel-2: #1b1f2a;
+        --text: #e9edf1;
+        --muted: #a7b0bd;
+        --accent: #6aa9ff;
+        --accent-2: #8ef;
+        --danger: #ff5c6a;
+        --ok: #36d399;
+        --border: #2a3140;
+        --shadow: 0 2px 8px rgba(0,0,0,0.12);
+        --radius: 12px;
+      }
+      [data-theme="light"] {
+        --bg: #f7f9fc;
+        --panel: #ffffff;
+        --panel-2: #f8fbff;
+        --text: #111318;
+        --muted: #5b6472;
+        --accent: #295aa8;
+        --accent-2: #126;
+        --danger: #c43c4b;
+        --ok: #199768;
+        --border: #d7dce5;
+        --shadow: 0 6px 24px rgba(0,0,0,0.08);
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji";
+        background: var(--bg);
+        color: var(--text);
+      }
+      header {
+        padding: 16px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+        position: sticky; top: 0; z-index: 10;
+      }
+      header h1 { font-size: 18px; margin: 0; font-weight: 600; letter-spacing: 0.2px; }
+      header .actions { display: flex; gap: 8px; align-items: center; }
+      .container {
+        display: grid;
+        grid-template-columns: 1fr 480px;
+        gap: 16px;
+        padding: 16px;
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+        overflow: hidden;
+        min-height: 120px;
+      }
+      .panel h2 {
+        font-size: 14px;
+        margin: 0; padding: 12px 14px;
+        border-bottom: 1px solid var(--border);
+        background: transparent;
+        letter-spacing: 0.3px;
+      }
+      .panel .content { padding: 12px; }
+      .row { display: flex; gap: 8px; align-items: center; }
+      .col { display: flex; flex-direction: column; gap: 8px; }
+      .muted { color: var(--muted); }
+      input[type="text"], input[type="number"], input[type="file"], input[type="password"], select, textarea {
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        color: var(--text);
+        padding: 8px 10px;
+        outline: none;
+      }
+      input[type="color"] {
+        background: var(--panel-2); border: 1px solid var(--border); height: 34px; width: 46px; border-radius: 8px; padding: 0;
+      }
+      textarea { resize: vertical; min-height: 90px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+      button {
+        background: color-mix(in srgb, var(--panel) 88%, var(--text) 12%);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px 12px;
+        cursor: pointer;
+      }
+      button.primary { background: color-mix(in srgb, var(--accent) 15%, var(--panel)); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+      button.ghost { background: transparent; }
+      button.ok { background: color-mix(in srgb, var(--ok) 14%, var(--panel)); border-color: color-mix(in srgb, var(--ok) 35%, var(--border)); }
+      button.danger { background: color-mix(in srgb, var(--danger) 12%, var(--panel)); border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
+      button:disabled { opacity: 0.6; cursor: not-allowed; }
+
+      .list { display: flex; flex-direction: column; }
+      .palette-row { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--border); cursor: default; }
+      .palette-row:hover { background: rgba(255,255,255,0.03); }
+      [data-theme="light"] .palette-row:hover { background: rgba(0,0,0,0.03); }
+      .palette-row.active { outline: 2px dashed var(--accent); outline-offset: -6px; }
+      .palette-name { font-weight: 600; min-width: 120px; }
+      .chips { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+      .chip { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border); position: relative; }
+      .chip::after { content: attr(data-hex); position: absolute; bottom: -22px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--border); color: var(--muted); font-size: 10px; padding: 2px 4px; border-radius: 4px; white-space: nowrap; opacity: 0; pointer-events: none; }
+      .chip:hover::after { opacity: 1; }
+      .row-actions { display: flex; gap: 6px; align-items: center; }
+      .row-actions button { padding: 6px 8px; font-size: 12px; }
+      .inline-add { display: none; gap: 6px; align-items: center; }
+      .inline-add.show { display: inline-flex; }
+
+      .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+
+      .footer { display: flex; gap: 8px; justify-content: flex-end; padding: 12px; border-top: 1px solid var(--border); }
+
+      .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+      .small { font-size: 12px; }
+
+      .kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; padding: 2px 6px; border: 1px solid var(--border); background: rgba(255,255,255,0.05); border-radius: 6px; }
+
+      .notice { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); padding: 10px; border-radius: 8px; color: var(--text); }
+
+      .stack-v { display: flex; flex-direction: column; gap: 10px; }
+      .stack-h { display: flex; flex-direction: row; gap: 10px; align-items: center; }
+
+      .split { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+
+      .divider { height: 1px; background: var(--border); margin: 8px 0; }
+      .preview-wrap { display: flex; flex-direction: column; gap: 6px; }
+      #preview { display: block; max-width: 100%; height: auto; max-height: 200px; border: 1px solid var(--border); border-radius: 8px; background: #0001; }
+
+      @media (max-width: 1200px) {
+        .container { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Palettr</h1>
+      <div class="actions">
+        <button id="btn-theme" title="Toggle light/dark">Light</button>
+        <button id="btn-export-r" title="Copy R list to clipboard">Copy R list</button>
+        <button id="btn-download" class="primary" title="Download updated HTML">Save as HTML</button>
+        <button id="btn-github" title="Save to GitHub via API">Save to GitHub</button>
+        <button id="btn-settings" class="ghost" title="GitHub settings">Settings</button>
+      </div>
+    </header>
+    <div class="container">
+      <section class="panel" id="palettes-panel">
+        <h2>Palettes</h2>
+        <div class="content">
+          <div class="toolbar">
+            <input id="new-palette-name" type="text" placeholder="New palette name" />
+            <button id="btn-add-palette" class="ok">Add</button>
+          </div>
+          <div class="list" id="palettes-list"></div>
+        </div>
+      </section>
+
+      <section class="panel" id="extract-panel">
+        <h2>Extract from Image</h2>
+        <div class="content">
+          <div class="stack-v">
+            <div class="stack-v">
+              <div class="stack-h">
+                <input id="img-file" type="file" accept="image/*" />
+                <label class="small muted">or drag & drop an image onto this panel</label>
+              </div>
+              <div class="grid-2">
+                <div class="stack-v">
+                  <label for="num-colors" class="small muted">Number of colors</label>
+                  <input id="num-colors" type="number" min="2" max="16" value="6" />
+                </div>
+                <div class="stack-v">
+                  <label for="sample-step" class="small muted">Sampling step (pixels)</label>
+                  <input id="sample-step" type="number" min="1" max="20" value="4" />
+                </div>
+              </div>
+              <div class="stack-h">
+                <button id="btn-extract" class="primary">Extract</button>
+                <select id="extract-target">
+                  <option value="new">Add as new palette</option>
+                  <option value="append">Append to selected palette</option>
+                </select>
+                <input id="new-from-image-name" type="text" placeholder="New palette name (default: image filename)" />
+              </div>
+              <div class="notice small">
+                Extraction runs entirely in your browser using k-means on a canvas. For large images, increase sampling step.
+              </div>
+              <div class="preview-wrap">
+                <label class="small muted">Preview</label>
+                <canvas id="preview"></canvas>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="stack-v small">
+              <div><span class="kbd">Ctrl/Cmd + S</span> to download updated HTML. <span class="kbd">Ctrl/Cmd + C</span> on "Copy R list" to copy again quickly.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <dialog id="settings-modal">
+      <form method="dialog" style="min-width: 560px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius);">
+        <h2 style="margin:0; padding: 12px 14px; border-bottom: 1px solid var(--border);">Settings</h2>
+        <div class="content" style="padding:12px; display:flex; flex-direction:column; gap:10px;">
+          <div class="notice small">Optional: configure GitHub so the app can commit updated <code>index.html</code> to your repository. Your token is stored in this browser's <code>localStorage</code> only.</div>
+          <div class="grid-2">
+            <div class="stack-v">
+              <label class="small muted">Owner</label>
+              <input id="gh-owner" type="text" placeholder="github-username-or-org" />
+            </div>
+            <div class="stack-v">
+              <label class="small muted">Repository</label>
+              <input id="gh-repo" type="text" placeholder="repo-name" />
+            </div>
+            <div class="stack-v">
+              <label class="small muted">Branch</label>
+              <input id="gh-branch" type="text" placeholder="main" value="main" />
+            </div>
+            <div class="stack-v">
+              <label class="small muted">File path</label>
+              <input id="gh-path" type="text" placeholder="index.html" value="index.html" />
+            </div>
+            <div class="stack-v" style="grid-column: 1 / -1;">
+              <label class="small muted">Personal Access Token (with repo scope)</label>
+              <input id="gh-token" type="password" placeholder="ghp_..." />
+            </div>
+          </div>
+        </div>
+        <div class="footer">
+          <button id="btn-test-gh" type="button">Test connection</button>
+          <div style="flex:1"></div>
+          <button id="btn-clear-settings" type="button" class="danger">Clear</button>
+          <button id="btn-save-settings" type="submit" class="ok">Save</button>
+          <button value="cancel" class="ghost">Close</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Embedded library data. This is the single source of truth that will be updated when you save. -->
+    <script id="palettr-data" type="application/json">
+      {
+        "version": 1,
+        "palettes": [
+          {
+            "id": "example",
+            "name": "Example",
+            "colors": ["#264653", "#2a9d8f", "#e9c46a", "#f4a261", "#e76f51"],
+            "updatedAt": 0
+          }
+        ],
+        "meta": { "createdBy": "Palettr", "createdAt": 0 }
+      }
+    </script>
+
+    <script>
+      // State and helpers
+      /** @typedef {{ id: string, name: string, colors: string[], updatedAt: number }} Palette */
+      /** @typedef {{ version: number, palettes: Palette[], meta: any }} Library */
+
+      /** @type {Library} */
+      let library;
+      let selectedPaletteId = null;
+      let isDirty = false;
+
+      const $ = (sel) => document.querySelector(sel);
+      const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+      function nowTs() { return Date.now(); }
+      function uid() { return Math.random().toString(36).slice(2, 10); }
+      function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
+      function isHex(s) { return /^#?[0-9a-fA-F]{6}$/.test(s); }
+      function normHex(s) { if (!s) return ""; s = s.trim(); return s.startsWith('#') ? s.toUpperCase() : ('#' + s).toUpperCase(); }
+      function contrastColor(hex) {
+        hex = normHex(hex).slice(1);
+        const r = parseInt(hex.slice(0,2), 16), g = parseInt(hex.slice(2,4), 16), b = parseInt(hex.slice(4,6), 16);
+        const yiq = (r*299 + g*587 + b*114) / 1000; return yiq >= 128 ? '#000' : '#fff';
+      }
+
+      function loadLibrary() {
+        const script = document.getElementById('palettr-data');
+        const text = script.textContent || script.innerText || '{}';
+        try {
+          library = JSON.parse(text);
+        } catch(err) {
+          console.error('Failed parsing palettr-data JSON', err);
+          library = { version: 1, palettes: [], meta: { createdAt: nowTs(), createdBy: 'Palettr' } };
+        }
+        if (!library || !Array.isArray(library.palettes)) {
+          library = { version: 1, palettes: [], meta: { createdAt: nowTs(), createdBy: 'Palettr' } };
+        }
+        if (!library.meta) library.meta = { createdAt: nowTs(), createdBy: 'Palettr' };
+        if (library.meta && !library.meta.createdAt) library.meta.createdAt = nowTs();
+      }
+
+      function saveLibraryIntoScriptTag() {
+        const script = document.getElementById('palettr-data');
+        const clone = JSON.parse(JSON.stringify(library));
+        // Ensure timestamps
+        clone.palettes.forEach(p => { if (!p.updatedAt) p.updatedAt = nowTs(); });
+        script.textContent = JSON.stringify(clone, null, 2);
+      }
+
+      function setDirty(v = true) { isDirty = v; document.title = (v ? '● ' : '') + 'Palettr — Browser-based Palette Library'; }
+
+      function getSelectedPalette() { return library.palettes.find(p => p.id === selectedPaletteId) || null; }
+
+      function renderPalettesList() {
+        const list = document.getElementById('palettes-list');
+        list.innerHTML = '';
+        if (library.palettes.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'muted small';
+          empty.style.padding = '8px';
+          empty.textContent = 'No palettes yet. Create one.';
+          list.appendChild(empty);
+          return;
+        }
+        library.palettes.forEach(palette => {
+          const row = document.createElement('div');
+          row.className = 'palette-row' + (palette.id === selectedPaletteId ? ' active' : '');
+          row.addEventListener('click', (e) => {
+            // avoid selecting when clicking buttons/inputs
+            if ((e.target instanceof HTMLElement) && (e.target.closest('button, input, .inline-add'))) return;
+            selectedPaletteId = palette.id; renderPalettesList();
+          });
+
+          const name = document.createElement('div');
+          name.className = 'palette-name';
+          name.textContent = palette.name;
+
+          const chips = document.createElement('div');
+          chips.className = 'chips';
+          palette.colors.forEach((hex, idx) => {
+            const c = document.createElement('div');
+            c.className = 'chip'; c.style.background = hex; c.dataset.hex = hex;
+            c.title = `${hex} — click to copy, right-click to remove`;
+            c.addEventListener('click', async (e) => { e.stopPropagation(); await navigator.clipboard.writeText(hex); toast('Hex copied'); });
+            c.addEventListener('contextmenu', (e) => { e.preventDefault(); palette.colors.splice(idx,1); palette.updatedAt = nowTs(); setDirty(); renderPalettesList(); });
+            chips.appendChild(c);
+          });
+
+          // inline add
+          const inlineAdd = document.createElement('div');
+          inlineAdd.className = 'inline-add';
+          const inpHex = document.createElement('input'); inpHex.type = 'text'; inpHex.placeholder = '#RRGGBB'; inpHex.style.width = '110px';
+          const inpPicker = document.createElement('input'); inpPicker.type = 'color';
+          const btnOk = document.createElement('button'); btnOk.textContent = 'Add'; btnOk.className = 'ok';
+          const btnCancel = document.createElement('button'); btnCancel.textContent = 'Cancel'; btnCancel.className = 'ghost';
+          inlineAdd.appendChild(inpHex); inlineAdd.appendChild(inpPicker); inlineAdd.appendChild(btnOk); inlineAdd.appendChild(btnCancel);
+          chips.appendChild(inlineAdd);
+
+          const actions = document.createElement('div'); actions.className = 'row-actions';
+          const btnAdd = document.createElement('button'); btnAdd.textContent = 'Add color'; btnAdd.addEventListener('click', (e) => { e.stopPropagation(); inlineAdd.classList.add('show'); inpHex.focus(); });
+          const btnCopy = document.createElement('button'); btnCopy.textContent = 'Copy R'; btnCopy.addEventListener('click', async (e) => { e.stopPropagation(); await copyPaletteR(palette); });
+          const btnRename = document.createElement('button'); btnRename.textContent = 'Rename'; btnRename.addEventListener('click', (e) => { e.stopPropagation(); const n = prompt('New palette name', palette.name) || palette.name; if (n && n.trim()) { palette.name = n.trim(); palette.updatedAt = nowTs(); setDirty(); renderPalettesList(); } });
+          const btnDel = document.createElement('button'); btnDel.textContent = 'Delete'; btnDel.className = 'danger'; btnDel.addEventListener('click', (e) => { e.stopPropagation(); const idx = library.palettes.findIndex(q => q.id === palette.id); if (idx>=0) { library.palettes.splice(idx,1); if (selectedPaletteId === palette.id) selectedPaletteId = library.palettes[0]?.id || null; setDirty(); renderPalettesList(); } });
+          actions.appendChild(btnAdd); actions.appendChild(btnCopy); actions.appendChild(btnRename); actions.appendChild(btnDel);
+
+          btnOk.addEventListener('click', (e) => { e.stopPropagation(); const v = normHex(inpHex.value || inpPicker.value); if (!isHex(v)) { toast('Invalid hex'); return; } palette.colors.push(v); palette.updatedAt = nowTs(); setDirty(); renderPalettesList(); });
+          btnCancel.addEventListener('click', (e) => { e.stopPropagation(); inlineAdd.classList.remove('show'); });
+          inpHex.addEventListener('input', () => { const v = normHex(inpHex.value); if (isHex(v)) inpPicker.value = v; });
+          inpPicker.addEventListener('input', () => { inpHex.value = inpPicker.value.toUpperCase(); });
+          inpHex.addEventListener('keydown', (e) => { if (e.key === 'Enter') btnOk.click(); if (e.key === 'Escape') btnCancel.click(); });
+
+          row.appendChild(name);
+          row.appendChild(chips);
+          row.appendChild(actions);
+          list.appendChild(row);
+        });
+      }
+
+      function render() { renderPalettesList(); }
+
+      function addPalette(name) {
+        name = (name || '').trim(); if (!name) name = `Untitled ${library.palettes.length + 1}`;
+        const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + uid();
+        const p = { id, name, colors: [], updatedAt: nowTs() };
+        library.palettes.push(p);
+        selectedPaletteId = id;
+        setDirty();
+        render();
+      }
+
+      function renameSelected(name) {
+        const p = getSelectedPalette(); if (!p) return;
+        p.name = (name || '').trim() || p.name; p.updatedAt = nowTs();
+        setDirty(); render();
+      }
+
+      function deleteSelected() {
+        const p = getSelectedPalette(); if (!p) return;
+        const idx = library.palettes.findIndex(q => q.id === p.id);
+        if (idx >= 0) library.palettes.splice(idx, 1);
+        selectedPaletteId = library.palettes[0]?.id || null;
+        setDirty(); render();
+      }
+
+      function addColorToSelected(hex) {
+        const p = getSelectedPalette(); if (!p) return;
+        hex = normHex(hex);
+        if (!isHex(hex)) { toast('Invalid hex color'); return; }
+        p.colors.push(hex);
+        p.updatedAt = nowTs();
+        setDirty(); renderPalettesList();
+      }
+
+      // R export
+      function toRList() {
+        const lines = [];
+        lines.push('palettes <- list(');
+        library.palettes.forEach((p, i) => {
+          const nameSafe = p.name.replace(/"/g, '\\"');
+          const colors = p.colors.map(c => `"${c}"`).join(', ');
+          lines.push(`  "${nameSafe}" = c(${colors})${i < library.palettes.length - 1 ? ',' : ''}`);
+        });
+        lines.push(')');
+        return lines.join('\n');
+      }
+
+      async function copyRList() {
+        const text = toRList();
+        await navigator.clipboard.writeText(text);
+        toast('R list copied to clipboard');
+      }
+
+      async function copyPaletteR(palette) {
+        const vec = `c(${palette.colors.map(c => '"' + c + '"').join(', ')})`;
+        await navigator.clipboard.writeText(vec);
+        toast('Palette copied as R vector');
+      }
+
+      // File save (self-contained HTML)
+      function buildUpdatedHTMLString() {
+        saveLibraryIntoScriptTag();
+        const html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+        return html;
+      }
+      function downloadUpdatedHTML() {
+        const html = buildUpdatedHTMLString();
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = 'index.html';
+        document.body.appendChild(a); a.click(); a.remove();
+        URL.revokeObjectURL(url);
+        setDirty(false);
+        toast('Downloaded updated index.html');
+      }
+
+      // GitHub integration (optional)
+      const GH_KEY = 'palettr-gh-settings-v1';
+      /** @returns {{owner:string, repo:string, branch:string, path:string, token:string, sha?:string}} */
+      function loadGhSettings() {
+        try { return JSON.parse(localStorage.getItem(GH_KEY) || '{}'); } catch { return {}; }
+      }
+      function saveGhSettings(obj) { localStorage.setItem(GH_KEY, JSON.stringify(obj || {})); }
+
+      async function githubGetFileSha({ owner, repo, path, ref, token }) {
+        const url = `https://api.github.com/repos/${owner}/${repo}/contents/${encodeURIComponent(path)}?ref=${encodeURIComponent(ref)}`;
+        const res = await fetch(url, { headers: { 'Accept': 'application/vnd.github+json', 'Authorization': token ? `Bearer ${token}` : undefined } });
+        if (res.status === 404) return null;
+        if (!res.ok) throw new Error(`GitHub GET failed: ${res.status}`);
+        const data = await res.json();
+        return data.sha || null;
+      }
+
+      async function githubPutFile({ owner, repo, path, branch, token, content, message, sha }) {
+        const url = `https://api.github.com/repos/${owner}/${repo}/contents/${encodeURIComponent(path)}`;
+        const body = { message, content: b64encodeUnicode(content), branch };
+        if (sha) body.sha = sha;
+        const res = await fetch(url, {
+          method: 'PUT',
+          headers: { 'Accept': 'application/vnd.github+json', 'Authorization': `Bearer ${token}` },
+          body: JSON.stringify(body)
+        });
+        if (!res.ok) { const t = await res.text(); throw new Error(`GitHub PUT failed: ${res.status} ${t}`); }
+        const data = await res.json();
+        return data.content?.sha || null;
+      }
+
+      function b64encodeUnicode(str) { // base64 for UTF-8
+        const bytes = new TextEncoder().encode(str);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+        return btoa(binary);
+      }
+
+      async function saveToGitHub() {
+        const s = loadGhSettings();
+        const required = ['owner','repo','branch','path','token'];
+        for (const k of required) { if (!s[k] || String(s[k]).trim() === '') { toast(`Missing GitHub setting: ${k}`); return; } }
+        const html = buildUpdatedHTMLString();
+        try {
+          const sha = await githubGetFileSha({ owner: s.owner, repo: s.repo, path: s.path, ref: s.branch, token: s.token });
+          const commitMsg = `Palettr update (${new Date().toISOString()})`;
+          const newSha = await githubPutFile({ owner: s.owner, repo: s.repo, path: s.path, branch: s.branch, token: s.token, content: html, message: commitMsg, sha });
+          saveGhSettings({ ...s, sha: newSha || sha });
+          setDirty(false);
+          toast('Saved to GitHub');
+        } catch (e) {
+          console.error(e);
+          toast('GitHub save failed: ' + (e.message || e));
+        }
+      }
+
+      // K-means color extraction
+      function rgbToHex(r, g, b) {
+        const to = (n) => n.toString(16).padStart(2, '0');
+        return '#' + to(r) + to(g) + to(b);
+      }
+      function distanceSq(a, b) {
+        const dr = a[0]-b[0], dg = a[1]-b[1], db = a[2]-b[2];
+        return dr*dr + dg*dg + db*db;
+      }
+      function kmeans(colors, k, maxIter=20) {
+        if (colors.length === 0) return [];
+        // init centers by sampling
+        const centers = [];
+        for (let i=0;i<k;i++) centers.push(colors[Math.floor(Math.random()*colors.length)].slice());
+        let assignments = new Array(colors.length).fill(0);
+        for (let iter=0; iter<maxIter; iter++) {
+          // assign
+          let changed = false;
+          for (let i=0;i<colors.length;i++) {
+            let bestJ = 0, bestD = Infinity;
+            for (let j=0;j<k;j++) { const d = distanceSq(colors[i], centers[j]); if (d < bestD) { bestD = d; bestJ = j; } }
+            if (assignments[i] !== bestJ) { assignments[i] = bestJ; changed = true; }
+          }
+          // update
+          const sums = Array.from({length:k}, () => [0,0,0,0]);
+          for (let i=0;i<colors.length;i++) {
+            const j = assignments[i]; const c = colors[i];
+            sums[j][0]+=c[0]; sums[j][1]+=c[1]; sums[j][2]+=c[2]; sums[j][3]++;
+          }
+          for (let j=0;j<k;j++) {
+            if (sums[j][3] === 0) { centers[j] = colors[Math.floor(Math.random()*colors.length)].slice(); continue; }
+            centers[j] = [
+              Math.round(sums[j][0]/sums[j][3]),
+              Math.round(sums[j][1]/sums[j][3]),
+              Math.round(sums[j][2]/sums[j][3])
+            ];
+          }
+          if (!changed) break;
+        }
+        return centers;
+      }
+      async function extractFromImage(file, k=6, step=4) {
+        k = clamp(k|0, 2, 16); step = clamp(step|0, 1, 20);
+        const img = await loadImageFromFile(file);
+        const canvas = document.getElementById('preview');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const maxSide = 320;
+        let w = img.naturalWidth, h = img.naturalHeight;
+        const scale = Math.min(1, maxSide / Math.max(w, h));
+        w = Math.max(1, Math.round(w*scale)); h = Math.max(1, Math.round(h*scale));
+        canvas.width = w; canvas.height = h;
+        ctx.drawImage(img, 0, 0, w, h);
+        const data = ctx.getImageData(0, 0, w, h).data;
+        const samples = [];
+        for (let y=0; y<h; y+=step) {
+          for (let x=0; x<w; x+=step) {
+            const i = (y*w + x) * 4;
+            const a = data[i+3]; if (a < 16) continue; // skip transparent
+            samples.push([data[i], data[i+1], data[i+2]]);
+          }
+        }
+        // Subsample if too many
+        const cap = 10000;
+        if (samples.length > cap) {
+          const ratio = cap / samples.length;
+          const keep = [];
+          for (let i=0;i<samples.length;i++) if (Math.random() < ratio) keep.push(samples[i]);
+          samples.length = 0; Array.prototype.push.apply(samples, keep);
+        }
+        const centers = kmeans(samples, k, 24);
+        // Sort by luminance
+        const withLum = centers.map(c => ({ c, lum: 0.299*c[0] + 0.587*c[1] + 0.114*c[2] }));
+        withLum.sort((a,b) => b.lum - a.lum);
+        return withLum.map(o => rgbToHex(o.c[0], o.c[1], o.c[2]).toUpperCase());
+      }
+      function loadImageFromFile(file) {
+        return new Promise((resolve, reject) => {
+          const url = URL.createObjectURL(file);
+          const img = new Image();
+          img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+          img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+          img.src = url;
+        });
+      }
+
+      async function drawPreview(file) {
+        const img = await loadImageFromFile(file);
+        const canvas = document.getElementById('preview');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const maxSide = 320;
+        let w = img.naturalWidth, h = img.naturalHeight;
+        const scale = Math.min(1, maxSide / Math.max(w, h));
+        w = Math.max(1, Math.round(w * scale));
+        h = Math.max(1, Math.round(h * scale));
+        canvas.width = w; canvas.height = h;
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+      }
+
+      // UI wiring
+      function toast(msg) {
+        let el = document.createElement('div');
+        el.textContent = msg;
+        el.style.position = 'fixed'; el.style.right = '16px'; el.style.bottom = '16px'; el.style.background = '#18243c'; el.style.border = '1px solid var(--border)'; el.style.padding = '10px 12px'; el.style.borderRadius = '8px'; el.style.boxShadow = 'var(--shadow)'; el.style.zIndex = 9999; el.style.opacity = '0.98';
+        document.body.appendChild(el);
+        setTimeout(() => { el.style.transition = 'opacity 300ms'; el.style.opacity = '0'; setTimeout(() => el.remove(), 350); }, 1400);
+      }
+
+      function setupEvents() {
+        $('#btn-add-palette').addEventListener('click', () => {
+          addPalette($('#new-palette-name').value);
+          $('#new-palette-name').value = '';
+        });
+        $('#new-palette-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-add-palette').click(); });
+
+        // Theme toggle
+        const themeBtn = document.getElementById('btn-theme');
+        function applyThemeLabel() { themeBtn.textContent = (document.documentElement.getAttribute('data-theme') === 'light') ? 'Dark' : 'Light'; }
+        themeBtn.addEventListener('click', () => {
+          const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+          document.documentElement.setAttribute('data-theme', isLight ? 'dark' : 'light');
+          localStorage.setItem('palettr-theme', isLight ? 'dark' : 'light');
+          applyThemeLabel();
+        });
+        const savedTheme = localStorage.getItem('palettr-theme');
+        if (savedTheme) document.documentElement.setAttribute('data-theme', savedTheme);
+        applyThemeLabel();
+
+        $('#btn-export-r').addEventListener('click', copyRList);
+        $('#btn-download').addEventListener('click', downloadUpdatedHTML);
+        $('#btn-github').addEventListener('click', saveToGitHub);
+
+        // Settings modal
+        const modal = $('#settings-modal');
+        $('#btn-settings').addEventListener('click', () => {
+          const s = loadGhSettings();
+          $('#gh-owner').value = s.owner || '';
+          $('#gh-repo').value = s.repo || '';
+          $('#gh-branch').value = s.branch || 'main';
+          $('#gh-path').value = s.path || 'index.html';
+          $('#gh-token').value = s.token || '';
+          modal.showModal();
+        });
+        $('#btn-save-settings').addEventListener('click', () => {
+          const s = {
+            owner: $('#gh-owner').value.trim(),
+            repo: $('#gh-repo').value.trim(),
+            branch: $('#gh-branch').value.trim() || 'main',
+            path: $('#gh-path').value.trim() || 'index.html',
+            token: $('#gh-token').value.trim()
+          };
+          saveGhSettings(s);
+          toast('Settings saved');
+        });
+        $('#btn-clear-settings').addEventListener('click', () => { localStorage.removeItem(GH_KEY); toast('Settings cleared'); });
+        $('#btn-test-gh').addEventListener('click', async () => {
+          try {
+            const s = {
+              owner: $('#gh-owner').value.trim(),
+              repo: $('#gh-repo').value.trim(),
+              branch: $('#gh-branch').value.trim() || 'main',
+              path: $('#gh-path').value.trim() || 'index.html',
+              token: $('#gh-token').value.trim()
+            };
+            const sha = await githubGetFileSha({ owner: s.owner, repo: s.repo, path: s.path, ref: s.branch, token: s.token });
+            toast(sha ? 'Found file with SHA ' + sha.slice(0,7) : 'File not found (will create)');
+          } catch (e) { toast('GitHub test failed: ' + (e.message || e)); }
+        });
+
+        // Extract
+        $('#btn-extract').addEventListener('click', async () => {
+          const fileInput = $('#img-file');
+          const file = fileInput.files && fileInput.files[0];
+          if (!file) { toast('Choose an image'); return; }
+          const k = parseInt($('#num-colors').value, 10) || 6;
+          const step = parseInt($('#sample-step').value, 10) || 4;
+          const colors = await extractFromImage(file, k, step);
+          const mode = $('#extract-target').value;
+          if (mode === 'append') {
+            if (!getSelectedPalette()) { toast('Select a palette to append'); return; }
+            colors.forEach(c => addColorToSelected(c));
+          } else {
+            const defaultName = (file.name || 'Image').replace(/\.[^.]+$/, '');
+            const name = ($('#new-from-image-name').value || defaultName).trim();
+            addPalette(name);
+            colors.forEach(c => addColorToSelected(c));
+          }
+          setDirty();
+        });
+
+        // Preview on file select
+        $('#img-file').addEventListener('change', async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (file) { try { await drawPreview(file); } catch {} }
+        });
+
+        // Drag & drop on extract panel
+        const extractPanel = document.getElementById('extract-panel');
+        extractPanel.addEventListener('dragover', (e) => { e.preventDefault(); });
+        extractPanel.addEventListener('drop', (e) => {
+          e.preventDefault();
+          const file = e.dataTransfer.files && e.dataTransfer.files[0];
+          if (file) { $('#img-file').files = e.dataTransfer.files; drawPreview(file).catch(() => {}); }
+        });
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+          const ctrl = e.ctrlKey || e.metaKey;
+          if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); downloadUpdatedHTML(); }
+          if (ctrl && e.key.toLowerCase() === 'c') { /* allow quick re-copy when button focused */ }
+        });
+      }
+
+      function init() {
+        loadLibrary();
+        if (library.palettes.length > 0) selectedPaletteId = library.palettes[0].id;
+        setupEvents();
+        render();
+      }
+
+      // Boot
+      init();
+    </script>
+  </body>
+  </html>
+
+
